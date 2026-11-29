@@ -77,7 +77,7 @@ TRANSCRIPTS_FOLDER_ID = os.getenv("TRANSCRIPTS_FOLDER_ID")
 
 # Deletion Settings
 ENABLE_AUTO_DELETE = os.getenv("ENABLE_AUTO_DELETE", "true").lower() == "true"
-DELETE_DELAY_HOURS = int(os.getenv("DELETE_DELAY_HOURS", 24))
+DELETE_DELAY_HOURS = int(os.getenv("DELETE_DELAY_HOURS", 48))
 
 # Upload Settings
 UPLOAD_DELAY_SECONDS = int(os.getenv("UPLOAD_DELAY_SECONDS", 30))

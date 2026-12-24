@@ -61,4 +61,5 @@ services:
       HEVC_MAX_ATTEMPTS: "3"           # lifetime compression attempts per video
       HEVC_COOLDOWN_MIN: "15"          # min minutes between attempts on the same video
     mem_limit: 1200m                   # HEVC encode ~450MB + headroom
-    cpus: "1.0"                        # one core; the worker also nice's ffmpeg internally
+    cpus: "2.0"                        # both cores available at night
+    cpu_shares: 256                    # low priority (default 1024): yields instantly to live requests; worker also nices ffmpeg internally

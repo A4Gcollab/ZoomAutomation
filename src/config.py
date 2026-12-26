@@ -45,6 +45,12 @@ YOUTUBE_TOKEN_PATH = SECRETS_DIR / "token_youtube.json"
 
 # Web Auth (Google Sign-In)
 GOOGLE_WEB_CLIENT_ID = os.getenv("GOOGLE_WEB_CLIENT_ID", "")
+# Firebase project id = audience of the ID tokens the frontend issues (securetoken.google.com/<project>).
+# Authoritative value from the frontend build config (NEXT_PUBLIC_FIREBASE_PROJECT_ID).
+FIREBASE_PROJECT_ID = os.getenv("FIREBASE_PROJECT_ID", "studio-7605667458-299fe")
+# Safety net: keep the signature-less fallback for one deploy while we confirm the secure path works.
+# Flip to "0" (env + restart, no rebuild) to fully close the insecure path.
+ALLOW_INSECURE_AUTH_FALLBACK = os.getenv("ALLOW_INSECURE_AUTH_FALLBACK", "1") == "1"
 ADMIN_EMAILS = os.getenv("ADMIN_EMAILS", "").split(",")
 
 # Drive Settings
@@ -77,7 +83,7 @@ TRANSCRIPTS_FOLDER_ID = os.getenv("TRANSCRIPTS_FOLDER_ID")
 
 # Deletion Settings
 ENABLE_AUTO_DELETE = os.getenv("ENABLE_AUTO_DELETE", "true").lower() == "true"
-DELETE_DELAY_HOURS = int(os.getenv("DELETE_DELAY_HOURS", 48))
+DELETE_DELAY_HOURS = int(os.getenv("DELETE_DELAY_HOURS", 24))
 
 # Upload Settings
 UPLOAD_DELAY_SECONDS = int(os.getenv("UPLOAD_DELAY_SECONDS", 30))

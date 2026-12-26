@@ -44,6 +44,8 @@ SCRATCH = os.getenv("HEVC_SCRATCH", "/app/downloads")
 MAX_ATTEMPTS = int(os.getenv("HEVC_MAX_ATTEMPTS", "3"))
 COOLDOWN_MIN = int(os.getenv("HEVC_COOLDOWN_MIN", "15"))
 IGNORE_WINDOW = os.getenv("HEVC_IGNORE_WINDOW", "0") == "1"
+PRESET = os.getenv("HEVC_PRESET", "faster")                    # faster than old "medium"; slightly bigger files
+ENCODE_TIMEOUT_SEC = int(os.getenv("HEVC_ENCODE_TIMEOUT_SEC", "9000"))  # 2.5h hard cap per video
 
 
 def in_window():
@@ -121,13 +123,16 @@ def _next(c, where):
 
 
 def _encode(out, raw):
+    # nice/ionice keep it polite (live requests always preempt). Preset "faster" + no single-thread
+    # cap lets x265 use both cores the container is now allowed. Hard timeout so one video can never
+    # run away into the daytime; on timeout subprocess.run raises TimeoutExpired -> counts as a failed
+    # attempt -> retried next night (up to MAX_ATTEMPTS) then skipped+flagged.
     subprocess.run(
         ["nice", "-n", "19", "ionice", "-c3",
          "ffmpeg", "-y", "-i", raw,
-         "-c:v", "libx265", "-preset", "medium", "-crf", str(CRF),
-         "-x265-params", "pools=1:frame-threads=1",
+         "-c:v", "libx265", "-preset", PRESET, "-crf", str(CRF),
          "-tag:v", "hvc1", "-c:a", "copy", "-movflags", "+faststart", out],
-        check=True)
+        check=True, timeout=ENCODE_TIMEOUT_SEC)
 
 
 def fetch_zoom_mp4(svc, account_name, zoom_id, meeting_id, start_time):

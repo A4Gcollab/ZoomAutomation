@@ -19,3 +19,4 @@ aiofiles
 httpx
 prometheus-client
 psutil
+PyJWT==2.15.1

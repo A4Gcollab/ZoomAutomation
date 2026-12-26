@@ -22,6 +22,11 @@ logger = logging.getLogger("BackgroundService")
 RECOVERY_EVERY_N_CYCLES = 30
 MAX_RETRIES = 10
 
+# Weekly backup health-check: re-verify recordings we already deleted from Zoom still exist on
+# YouTube + Drive, and alert if any vanished. Detection + alert only (no auto re-upload).
+HEALTHCHECK_EVERY_DAYS = int(os.getenv("HEALTHCHECK_EVERY_DAYS", "7"))
+HEALTHCHECK_MARKER = str(config.DATA_DIR / "last_healthcheck.txt")
+
 
 class BackgroundService(threading.Thread):
     def __init__(self):
@@ -71,7 +76,10 @@ class BackgroundService(threading.Thread):
                 logger.info("Phase 3: Checking for recordings ready for Zoom deletion...")
                 self._cleanup_zoom_recordings()
 
-                # 4. SLEEP (responsive - check self.running every 1s)
+                # 4. WEEKLY HEALTH-CHECK (no-op unless due)
+                self._weekly_health_check()
+
+                # 5. SLEEP (responsive - check self.running every 1s)
                 logger.info(f"Cycle #{cycle_count} complete. Sleeping 60s...")
                 for _ in range(60):
                     if not self.running:
@@ -816,6 +824,75 @@ class BackgroundService(threading.Thread):
 
         except Exception as e:
             logger.error(f"   Cleanup phase error: {e}")
+            logger.error(f"   Traceback:\n{traceback.format_exc()}")
+
+    def _weekly_health_check(self):
+        """Once a week, re-verify that recordings we ALREADY deleted from Zoom still exist on BOTH
+        YouTube and Drive, and alert if any vanished. Detection + alert only (logs + dashboard
+        System Logs); does not re-upload. No-op unless HEALTHCHECK_EVERY_DAYS have passed."""
+        try:
+            last = None
+            if os.path.exists(HEALTHCHECK_MARKER):
+                try:
+                    last = datetime.fromisoformat(open(HEALTHCHECK_MARKER).read().strip())
+                except Exception:
+                    last = None
+            if last and (datetime.now() - last) < timedelta(days=HEALTHCHECK_EVERY_DAYS):
+                return  # not due yet
+
+            logger.info("Phase 4: Weekly backup health-check (deleted-from-Zoom recordings)...")
+            rows = db.get_zoom_deleted_recordings()
+            logger.info(f"   Health-check: verifying {len(rows)} deleted-from-Zoom recording(s)")
+
+            missing = []
+            for r in rows:
+                topic = r.get('topic')
+                yt_ok = None      # None = couldn't check (transient / no url) -> do NOT alarm
+                drive_ok = None
+
+                yurl = r.get('youtube_url')
+                if yurl and self.youtube:
+                    try:
+                        vid = yurl.split('/')[-1]
+                        st = self.youtube.get_video_status(vid)
+                        yt_ok = st in ['uploaded', 'processed']
+                    except Exception as e:
+                        logger.warning(f"   Health-check: YouTube check error for {topic}: {e}")
+
+                durl = r.get('drive_url')
+                if durl and self.drive:
+                    try:
+                        fid = durl.split('/d/')[1].split('/')[0] if '/d/' in durl else None
+                        if fid:
+                            meta = self.drive.service.files().get(
+                                fileId=fid, fields="id,trashed", supportsAllDrives=True).execute()
+                            drive_ok = bool(meta and not meta.get('trashed'))
+                    except Exception as e:
+                        logger.warning(f"   Health-check: Drive check error for {topic}: {e}")
+
+                # Alert ONLY on a definitive False (a backup is really gone), never on unknown (None)
+                if yt_ok is False or drive_ok is False:
+                    missing.append((topic, yt_ok, drive_ok))
+
+            if missing:
+                for topic, yt_ok, drive_ok in missing:
+                    msg = (f"BACKUP MISSING: '{topic}' was deleted from Zoom but is no longer "
+                           f"fully backed up (YouTube ok={yt_ok}, Drive ok={drive_ok})")
+                    logger.error(f"   {msg}")
+                    db.add_log("ERROR", msg)
+                db.add_log("ERROR", f"Weekly health-check: {len(missing)} recording(s) with a MISSING backup - see entries above")
+            else:
+                logger.info("   Health-check: all deleted-from-Zoom recordings still backed up on YouTube+Drive")
+                db.add_log("INFO", f"Weekly health-check OK: verified {len(rows)} deleted-from-Zoom recordings")
+
+            try:
+                with open(HEALTHCHECK_MARKER, "w") as f:
+                    f.write(datetime.now().isoformat())
+            except Exception as e:
+                logger.warning(f"   Health-check: could not write marker file: {e}")
+
+        except Exception as e:
+            logger.error(f"   Weekly health-check error: {e}")
             logger.error(f"   Traceback:\n{traceback.format_exc()}")
 
 

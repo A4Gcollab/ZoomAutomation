@@ -202,10 +202,22 @@ class Database:
                 SELECT * FROM recordings
                 WHERE status = 'COMPLETED'
                 AND deletion_ready_at IS NOT NULL
-                AND (zoom_deletion_status IS NULL OR zoom_deletion_status = 'PENDING' OR zoom_deletion_status = '')
+                -- Only consider a recording once its Drive backup exists, so the delete-gate never
+                -- prematurely marks it VERIFICATION_FAILED just because the compressor hasn't caught
+                -- up yet. This also means VERIFICATION_FAILED rows are re-checked (not stuck forever),
+                -- but only after drive_url lands -- so no per-cycle YouTube re-verify spam.
+                AND drive_url IS NOT NULL AND drive_url != ''
+                AND (zoom_deletion_status IS NULL OR zoom_deletion_status = 'PENDING' OR zoom_deletion_status = '' OR zoom_deletion_status = 'VERIFICATION_FAILED')
                 AND datetime(deletion_ready_at) <= datetime('now')
                 ORDER BY deletion_ready_at ASC
             """)
+            return [dict(row) for row in cur.fetchall()]
+
+    def get_zoom_deleted_recordings(self):
+        """Recordings already trashed from Zoom (we rely on YouTube+Drive for these)."""
+        with self._lock:
+            cur = self._get_cursor()
+            cur.execute("SELECT * FROM recordings WHERE zoom_deletion_status = 'DELETED'")
             return [dict(row) for row in cur.fetchall()]
 
     def get_options(self):

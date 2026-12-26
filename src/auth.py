@@ -32,10 +32,13 @@ def verify_google_token(token):
                 "role": "admin"  # Demo user is admin
             }
 
-        logger.info(f"Verifying token with Client ID: {GOOGLE_CLIENT_ID}")
-        
-        # verify_oauth2_token verifies the signature and expiration
-        id_info = id_token.verify_firebase_token(token, requests.Request(), GOOGLE_CLIENT_ID)
+        logger.info(f"Verifying Firebase ID token for project: {config.FIREBASE_PROJECT_ID}")
+
+        # Verifies signature (against Google's securetoken certs), audience (= Firebase project id),
+        # issuer and expiration. Firebase ID tokens carry aud = project id, NOT the OAuth web client id
+        # (passing the client id here is why the strict check used to fail and fall back to the
+        # signature-less path).
+        id_info = id_token.verify_firebase_token(token, requests.Request(), config.FIREBASE_PROJECT_ID)
 
         email = id_info.get('email')
         
@@ -44,7 +47,7 @@ def verify_google_token(token):
         # role = "admin" if email in ADMIN_EMAILS else "user"
         role = "admin"
         
-        logger.info(f"User authenticated: {email} (role: {role})")
+        logger.info(f"User authenticated: {email} (role: {role}) [SECURE: signature verified]")
             
         return {
             "email": email,
@@ -53,11 +56,16 @@ def verify_google_token(token):
             "role": role
         }
         
-    except ValueError as e:
-        # Token verification failed - try fallback
-        logger.warning(f"Strict verification failed, trying fallback: {e}")
-        
-        # FALLBACK: Try decoding without signature verification (for debugging/connectivity issues)
+    except Exception as e:
+        # Secure verification failed (bad token, or cert/transport error).
+        if not config.ALLOW_INSECURE_AUTH_FALLBACK:
+            logger.error(f"Secure Firebase verification failed and insecure fallback is DISABLED: {e}")
+            return None
+
+        logger.warning(f"Secure verification failed, trying INSECURE fallback (ALLOW_INSECURE_AUTH_FALLBACK=1): {e}")
+
+        # FALLBACK: decode without verifying signature. TEMPORARY safety net for one deploy while we
+        # confirm the secure path above works; disable via ALLOW_INSECURE_AUTH_FALLBACK=0 once confirmed.
         try:
             import jwt
             import time
@@ -91,7 +99,7 @@ def verify_google_token(token):
                 
             # If we get here, the token structure is valid even if signature failed verification
             # (This often happens with clock skew or library version mismatches)
-            logger.info(f"✓ Allowing extended session for {email} (Fallback Auth)")
+            logger.warning(f"[INSECURE FALLBACK] Allowing session for {email} WITHOUT signature verification - investigate why the secure path failed")
             
             role = "admin"
             return {
